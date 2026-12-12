@@ -1,7 +1,8 @@
 import { GoogleGenAI } from "@google/genai";
 import { glmChatCompletion, isGlmLiveConfigured } from "@/lib/services/glm";
 
-export const GEMINI_CHAT_MODEL = "gemini-2.5-flash";
+export const GEMINI_CHAT_MODEL =
+  process.env.GEMINI_CHAT_MODEL?.trim() || "gemini-3.5-flash-lite";
 export const GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
 export const EMBEDDING_DIMENSIONS = 768;
 
