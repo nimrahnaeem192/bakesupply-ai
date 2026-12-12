@@ -184,6 +184,9 @@ export const enquiryCreateSchema = z.object({
         variantId: z.string().min(1),
         packSizeId: z.string().optional().nullable(),
         quantityPacks: z.number().int().positive(),
+        requestedQty: z.coerce.number().positive().optional(),
+        requestedUnit: z.string().max(20).optional(),
+        customerAcceptedSubstitution: z.boolean().optional(),
       })
     )
     .min(1, "At least one product item is required"),
@@ -192,6 +195,23 @@ export const enquiryCreateSchema = z.object({
 export const enquiryStatusUpdateSchema = z.object({
   status: z.nativeEnum(EnquiryStatus),
   notes: z.string().max(2000).optional(),
+  quotationNotes: z.string().max(2000).optional(),
+  quotedTotal: z.coerce.number().nonnegative().optional(),
+  rejectionReason: z.string().max(2000).optional(),
+  lineQuotes: z
+    .array(
+      z.object({
+        lineItemId: z.string().min(1),
+        quotedUnitPrice: z.coerce.number().nonnegative(),
+      })
+    )
+    .optional(),
+});
+
+export const orderCreateFromEnquirySchema = z.object({
+  enquiryId: z.string().min(1),
+  customerConfirmed: z.boolean(),
+  reserveStock: z.boolean().optional().default(true),
 });
 
 export const orderStatusUpdateSchema = z.object({

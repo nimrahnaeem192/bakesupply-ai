@@ -24,7 +24,8 @@ export async function GET(req: NextRequest) {
     const enquiries = await prisma.enquiry.findMany({
       where: { supplierId },
       include: {
-        customer: { select: { id: true, bakeryName: true, contactName: true, email: true } },
+        customer: { select: { id: true, bakeryName: true, contactName: true, email: true, phone: true, deliveryAddress: true } },
+        lineItems: true,
       },
       orderBy: { createdAt: "desc" },
     });

@@ -9,6 +9,7 @@ import {
 } from "@/lib/security/tenant";
 import { recordAuditLog } from "@/lib/security/audit";
 import { handleApiError } from "@/lib/security/http";
+import { applySupplierOrderStatus } from "@/lib/services/purchasing";
 import { orderStatusUpdateSchema } from "@/lib/validation/schemas";
 
 export async function PATCH(
@@ -34,14 +35,13 @@ export async function PATCH(
     const body = await req.json();
     const parsed = orderStatusUpdateSchema.parse(body);
 
-    const updated = await prisma.order.update({
-      where: { id: orderId },
-      data: {
-        status: parsed.status,
-        ...(parsed.confirmedTotal !== undefined ? { confirmedTotal: parsed.confirmedTotal } : {}),
-        ...(parsed.notes !== undefined ? { notes: parsed.notes } : {}),
-        ...(parsed.status === "CONFIRMED" ? { supplierConfirmedAt: new Date() } : {}),
-      },
+    const updated = await applySupplierOrderStatus({
+      supplierId,
+      orderId,
+      nextStatus: parsed.status,
+      confirmedTotal: parsed.confirmedTotal,
+      notes: parsed.notes,
+      actorUserId: session.userId,
     });
 
     await recordAuditLog({

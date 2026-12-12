@@ -1,7 +1,17 @@
 import Decimal from "decimal.js";
 import { MessageRole, StockFreshness, UnitOfMeasure } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import {
+  type AvailabilityLabel,
+  sellableQuantity,
+} from "@/lib/services/availability";
 import { computeStockFreshness } from "@/lib/services/inventory";
+import {
+  buildBulkEnquiryLines,
+  parseBulkRequestedItems,
+  sumEstimatedEnquiryTotal,
+  type BulkEnquiryLine,
+} from "@/lib/services/bulk-enquiry";
 import {
   calculatePacksForRequirement,
   computePricePerStandardUnit,
@@ -18,12 +28,7 @@ import {
   TenantProductRecord,
 } from "@/lib/services/retrieval";
 
-export type AvailabilityLabel =
-  | "VERIFIED_IN_STOCK"
-  | "PARTIALLY_AVAILABLE"
-  | "OUT_OF_STOCK"
-  | "STOCK_UNVERIFIED"
-  | "INVENTORY_STALE";
+export type { AvailabilityLabel };
 
 export interface ChatbotProductCard {
   productId: string;
@@ -76,6 +81,12 @@ export interface ChatbotStructuredPayload {
     lines: RecipeCalculationLine[];
   };
   needsRecipeInput?: boolean;
+  bulkEnquiry?: {
+    lines: BulkEnquiryLine[];
+    estimatedTotal: string;
+    missingInformation: string[];
+    neverAutoSubstituted: true;
+  };
   suggestedQuestions: string[];
 }
 
@@ -108,9 +119,7 @@ export function determineAvailabilityLabel(
   if (computedFreshness === StockFreshness.UNVERIFIED) return "STOCK_UNVERIFIED";
   if (computedFreshness === StockFreshness.STALE) return "INVENTORY_STALE";
 
-  const available = new Decimal(inventory.availableQty);
-  const reserved = new Decimal(inventory.reservedQty);
-  const net = available.minus(reserved);
+  const net = sellableQuantity(inventory);
 
   if (net.lte(0)) return "OUT_OF_STOCK";
   if (net.lte(new Decimal(inventory.reorderThreshold))) return "PARTIALLY_AVAILABLE";
@@ -301,6 +310,7 @@ export async function handleSupplierChatMessage(params: {
   let comparisonRows: ChatbotProductCard[] | undefined;
   let recipeBreakdown: ChatbotStructuredPayload["recipeBreakdown"];
   let needsRecipeInput = false;
+  let bulkEnquiry: ChatbotStructuredPayload["bulkEnquiry"];
   let fallbackText = "";
 
   if (parsedIntent.intent === "RECIPE_TO_ORDER") {
@@ -468,6 +478,34 @@ export async function handleSupplierChatMessage(params: {
       exactMatches.length + alternatives.length > 0
         ? `From ${supplier.businessName}'s approved catalogue, here are the matching items with verified stock status and source attribution.`
         : `I could not find any products matching "${query}" in ${supplier.businessName}'s approved catalogue.`;
+  } else if (parsedIntent.intent === "BULK_ENQUIRY") {
+    const requestedItems =
+      parsedIntent.requestedItems && parsedIntent.requestedItems.length > 0
+        ? parsedIntent.requestedItems
+        : parseBulkRequestedItems(params.message);
+    const lines = buildBulkEnquiryLines({
+      products,
+      requestedItems,
+      staleAfterHours,
+      match: (query) => matchSupplierProducts({ products, query, staleAfterHours }),
+      availabilityLabel: determineAvailabilityLabel,
+    });
+    const missingInformation = lines.flatMap((line) =>
+      line.missingFields.map((field) => `${line.requestedProduct}: ${field}`)
+    );
+    bulkEnquiry = {
+      lines,
+      estimatedTotal: sumEstimatedEnquiryTotal(lines),
+      missingInformation,
+      neverAutoSubstituted: true,
+    };
+    for (const line of lines) {
+      if (line.matched) exactMatches.push(line.matched);
+      alternatives.push(...line.alternatives);
+    }
+    fallbackText = missingInformation.length
+      ? `I extracted a multi-item enquiry for ${supplier.businessName} but still need: ${missingInformation.join("; ")}. Same-supplier alternatives are listed separately and will never be substituted automatically.`
+      : `I built a structured enquiry draft for ${supplier.businessName} with ${lines.length} line(s). Estimated catalogue total ${sumEstimatedEnquiryTotal(lines)} is not a final confirmed price. Please review availability, pack counts, and confirm before submitting.`;
   } else {
     const query = parsedIntent.ingredientQuery ?? params.message;
     const matched = matchSupplierProducts({
@@ -496,6 +534,7 @@ export async function handleSupplierChatMessage(params: {
     alternatives,
     comparisonRows,
     recipeBreakdown,
+    bulkEnquiry,
     knowledgeSnippets: retrieval.chunks.map((c) => ({ title: c.title, content: c.content })),
     faqs: supplier.chatbotFaqs,
   });
@@ -517,11 +556,12 @@ export async function handleSupplierChatMessage(params: {
     comparisonRows,
     recipeBreakdown,
     needsRecipeInput,
+    bulkEnquiry,
     suggestedQuestions: [
       "I need chocolate for cake coating.",
       "Which whipping cream products do you sell?",
+      "I need 10 kg chocolate, 5 boxes of cream and 2 cartons of butter.",
       "I need ingredients for 100 chocolate cupcakes.",
-      "Compare your butter and cream products.",
     ],
   };
 

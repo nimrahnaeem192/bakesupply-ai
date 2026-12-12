@@ -35,6 +35,8 @@ export async function GET(req: NextRequest) {
       inventories,
       recentOrders,
       recentEvents,
+      enquiryLines,
+      orderLines,
     ] = await Promise.all([
       prisma.supplier.findUnique({ where: { id: supplierId } }),
       prisma.product.count({ where: { supplierId } }),
@@ -59,6 +61,14 @@ export async function GET(req: NextRequest) {
         where: { supplierId, eventType: "CHAT_INTERACTION" },
         orderBy: { createdAt: "desc" },
         take: 50,
+      }),
+      prisma.enquiryLineItem.findMany({
+        where: { supplierId },
+        select: { productName: true, sku: true, quantityPacks: true },
+      }),
+      prisma.orderItem.findMany({
+        where: { supplierId },
+        select: { productName: true, sku: true, quantityPacks: true },
       }),
     ]);
 
@@ -96,6 +106,20 @@ export async function GET(req: NextRequest) {
       orderTrendMap.set(day, curr);
     }
 
+    const demandMap = new Map<string, { productName: string; sku: string; requestedPacks: number }>();
+    for (const line of [...enquiryLines, ...orderLines]) {
+      const curr = demandMap.get(line.sku) ?? {
+        productName: line.productName,
+        sku: line.sku,
+        requestedPacks: 0,
+      };
+      curr.requestedPacks += line.quantityPacks;
+      demandMap.set(line.sku, curr);
+    }
+    const productDemand = Array.from(demandMap.values())
+      .sort((a, b) => b.requestedPacks - a.requestedPacks)
+      .slice(0, 12);
+
     return NextResponse.json({
       supplier: supplier
         ? {
@@ -123,6 +147,7 @@ export async function GET(req: NextRequest) {
         intent,
         count,
       })),
+      productDemand,
     });
   } catch (error) {
     return handleApiError(error);

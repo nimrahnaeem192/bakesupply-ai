@@ -60,6 +60,14 @@ enum MovementType {
   FULFILMENT
 }
 
+enum ReservationStatus {
+  ACTIVE
+  RELEASED
+  EXPIRED
+  CONVERTED
+  CANCELLED
+}
+
 enum UnitOfMeasure {
   KG
   G
@@ -166,6 +174,10 @@ model Supplier {
   inventoryApiAuthHeader String?
   inventoryApiSyncStatus String?
   inventoryApiLastSyncAt DateTime?
+  orderingApiUrl         String?
+  orderingApiAuthHeader  String?
+  orderingApiDocsUrl     String?
+  orderingApiLastStatus  String?
   createdAt              DateTime       @default(now())
   updatedAt              DateTime       @updatedAt
 
@@ -186,8 +198,10 @@ model Supplier {
   conversations      Conversation[]
   messages           Message[]
   enquiries          Enquiry[]
+  enquiryLineItems   EnquiryLineItem[]
   orders             Order[]
   orderItems         OrderItem[]
+  reservations       StockReservation[]
   analyticsEvents    AnalyticsEvent[]
   auditLogs          AuditLog[]
 }
@@ -229,6 +243,7 @@ model BakeryCustomer {
   conversations Conversation[]
   enquiries     Enquiry[]
   orders        Order[]
+  reservations  StockReservation[]
   analyticsEvents AnalyticsEvent[]
 
   @@unique([id, supplierId])
@@ -399,6 +414,8 @@ model ProductVariant {
   inventory          Inventory?
   inventoryMovements InventoryMovement[]
   orderItems         OrderItem[]
+  enquiryLineItems   EnquiryLineItem[]
+  reservations       StockReservation[]
 
   @@unique([id, supplierId])
   @@unique([supplierId, id])
@@ -425,6 +442,7 @@ model ProductPackSize {
   variant        ProductVariant  @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Cascade)
   supplierPrices SupplierPrice[]
   orderItems     OrderItem[]
+  enquiryLineItems EnquiryLineItem[]
 
   @@unique([id, supplierId])
   @@index([supplierId, variantId])
@@ -469,9 +487,10 @@ model Inventory {
   createdAt        DateTime            @default(now())
   updatedAt        DateTime            @updatedAt
 
-  supplier  Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  variant   ProductVariant      @relation(fields: [supplierId, variantId], references: [supplierId, id], onDelete: Cascade)
-  movements InventoryMovement[]
+  supplier      Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  variant       ProductVariant      @relation(fields: [supplierId, variantId], references: [supplierId, id], onDelete: Cascade)
+  movements     InventoryMovement[]
+  reservations  StockReservation[]
 
   @@unique([id, supplierId])
   @@unique([supplierId, variantId])
@@ -559,30 +578,99 @@ model Message {
 }
 
 model Enquiry {
-  id                   String        @id @default(cuid())
-  supplierId           String
-  customerId           String
-  conversationId       String?
-  enquiryNumber        String
-  status               EnquiryStatus @default(SUBMITTED)
-  items                Json          @default("[]")
-  estimatedTotal       Decimal       @default(0) @db.Decimal(12, 2)
-  currency             String        @default("USD")
-  deliveryRequirements String?
-  notes                String?
-  customerConfirmedAt  DateTime?
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @updatedAt
+  id                      String        @id @default(cuid())
+  supplierId              String
+  customerId              String
+  conversationId          String?
+  enquiryNumber           String
+  status                  EnquiryStatus @default(SUBMITTED)
+  items                   Json          @default("[]")
+  estimatedTotal          Decimal       @default(0) @db.Decimal(12, 2)
+  quotedTotal             Decimal?      @db.Decimal(12, 2)
+  currency                String        @default("USD")
+  deliveryRequirements    String?
+  notes                   String?
+  quotationNotes          String?
+  quotedAt                DateTime?
+  quotedByUserId          String?
+  rejectedAt              DateTime?
+  rejectionReason         String?
+  customerConfirmedAt     DateTime?
+  customerApprovedQuoteAt DateTime?
+  createdAt               DateTime      @default(now())
+  updatedAt               DateTime      @updatedAt
 
-  supplier     Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  customer     BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
-  conversation Conversation?  @relation(fields: [conversationId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  supplier     Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer     BakeryCustomer     @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  conversation Conversation?      @relation(fields: [conversationId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  lineItems    EnquiryLineItem[]
   orders       Order[]
+  reservations StockReservation[]
 
   @@unique([id, supplierId])
   @@unique([supplierId, enquiryNumber])
   @@index([supplierId, status])
   @@index([supplierId, customerId])
+}
+
+model EnquiryLineItem {
+  id                            String   @id @default(cuid())
+  supplierId                    String
+  enquiryId                     String
+  variantId                     String
+  packSizeId                    String?
+  productName                   String
+  sku                           String
+  packLabel                     String
+  requestedQty                  Decimal? @db.Decimal(12, 4)
+  requestedUnit                 String?
+  quantityPacks                 Int
+  publishedPrice                Decimal  @db.Decimal(12, 2)
+  quotedUnitPrice               Decimal? @db.Decimal(12, 2)
+  lineTotal                     Decimal  @db.Decimal(12, 2)
+  priceKind                     String   @default("PUBLISHED_CATALOGUE")
+  availabilityStatus            String   @default("UNVERIFIED")
+  shortageQty                   Decimal? @db.Decimal(12, 4)
+  substitutionOffered           Boolean  @default(false)
+  customerAcceptedSubstitution  Boolean  @default(false)
+  notes                         String?
+  createdAt                     DateTime @default(now())
+  updatedAt                     DateTime @updatedAt
+
+  supplier Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  enquiry  Enquiry          @relation(fields: [enquiryId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  variant  ProductVariant   @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  packSize ProductPackSize? @relation(fields: [packSizeId, supplierId], references: [id, supplierId], onDelete: NoAction)
+
+  @@index([supplierId, enquiryId])
+}
+
+model StockReservation {
+  id           String            @id @default(cuid())
+  supplierId   String
+  inventoryId  String
+  variantId    String
+  customerId   String
+  enquiryId    String?
+  orderId      String?
+  quantity     Decimal           @db.Decimal(12, 4)
+  status       ReservationStatus @default(ACTIVE)
+  expiresAt    DateTime
+  createdAt    DateTime          @default(now())
+  updatedAt    DateTime          @updatedAt
+  releasedAt   DateTime?
+
+  supplier  Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  inventory Inventory      @relation(fields: [inventoryId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  customer  BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  enquiry   Enquiry?       @relation(fields: [enquiryId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  order     Order?         @relation(fields: [orderId, supplierId], references: [id, supplierId], onDelete: NoAction)
+
+  @@unique([id, supplierId])
+  @@index([supplierId, status, expiresAt])
+  @@index([supplierId, enquiryId, variantId])
+  @@index([supplierId, orderId, variantId])
 }
 
 model Order {
@@ -598,14 +686,19 @@ model Order {
   deliveryDetails     Json        @default("{}")
   notes               String?
   customerApprovedAt  DateTime?
+  approvalMethod      String?
+  approvalIp          String?
   supplierConfirmedAt DateTime?
+  externalOrderRef    String?
+  externalOrderStatus String?
   createdAt           DateTime    @default(now())
   updatedAt           DateTime    @updatedAt
 
-  supplier Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  customer BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
-  enquiry  Enquiry?       @relation(fields: [enquiryId, supplierId], references: [id, supplierId], onDelete: NoAction)
-  items    OrderItem[]
+  supplier     Supplier           @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer     BakeryCustomer     @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  enquiry      Enquiry?           @relation(fields: [enquiryId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  items        OrderItem[]
+  reservations StockReservation[]
 
   @@unique([id, supplierId])
   @@unique([supplierId, orderNumber])
@@ -648,8 +741,8 @@ model AnalyticsEvent {
   payload    Json     @default("{}")
   createdAt  DateTime @default(now())
 
-  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
-  customer Customer? @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: SetNull)
+  supplier Supplier        @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer BakeryCustomer? @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: SetNull)
 
   @@index([supplierId, eventType, createdAt])
 }

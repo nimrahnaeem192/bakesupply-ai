@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { UserRole } from "@prisma/client";
+import { EnquiryStatus, UserRole } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   assertHasRole,
@@ -9,6 +9,7 @@ import {
 } from "@/lib/security/tenant";
 import { recordAuditLog } from "@/lib/security/audit";
 import { handleApiError } from "@/lib/security/http";
+import { quoteEnquiry } from "@/lib/services/purchasing";
 import { enquiryStatusUpdateSchema } from "@/lib/validation/schemas";
 
 export async function PATCH(
@@ -34,13 +35,29 @@ export async function PATCH(
     const body = await req.json();
     const parsed = enquiryStatusUpdateSchema.parse(body);
 
-    const updated = await prisma.enquiry.update({
-      where: { id: enquiryId },
-      data: {
-        status: parsed.status,
-        ...(parsed.notes !== undefined ? { notes: parsed.notes } : {}),
-      },
-    });
+    let updated;
+    if (parsed.status === EnquiryStatus.QUOTED) {
+      updated = await quoteEnquiry({
+        supplierId,
+        enquiryId,
+        quotedByUserId: session.userId,
+        quotationNotes: parsed.quotationNotes ?? parsed.notes,
+        quotedTotal: parsed.quotedTotal,
+        lineQuotes: parsed.lineQuotes,
+      });
+    } else {
+      updated = await prisma.enquiry.update({
+        where: { id: enquiryId },
+        data: {
+          status: parsed.status,
+          ...(parsed.notes !== undefined ? { notes: parsed.notes } : {}),
+          ...(parsed.status === EnquiryStatus.REJECTED
+            ? { rejectedAt: new Date(), rejectionReason: parsed.rejectionReason ?? parsed.notes }
+            : {}),
+        },
+        include: { lineItems: true, customer: true },
+      });
+    }
 
     await recordAuditLog({
       supplierId,

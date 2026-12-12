@@ -36,8 +36,27 @@
 
 ---
 
-## Remaining Phase 2 / Future Tasks
+## Completed in Phase 2 (this pass)
 
-- Live database migration & pgvector HNSW index deployment against a running PostgreSQL + pgvector instance (`npx prisma migrate deploy && npx prisma db seed`).
-- Live credential verification for `OLOSTEP_API_KEY` and `GEMINI_API_KEY` end-to-end integration tests.
-- Phase 2 / Phase 3 advanced workflows (automated background crawl polling queue, safe transactional stock reservation with expiry & release, supplier quotation negotiation UI, automated Playwright authenticated E2E journeys against seeded PostgreSQL).
+- **Schema & migration extension (`prisma/schema.prisma`, new migration)**
+  - Added `EnquiryLineItem`, `StockReservation`, reservation/order conversion statuses, quotation fields, and order approval/pricing fields.
+- **Purchasing workflow hardening**
+  - Structured enquiry creation with server-side price/availability calculation (`src/lib/services/purchasing.ts`, `money.ts`).
+  - Supplier quotation flow, customer quote approval -> order creation, explicit confirmation checks, and order status transition guards.
+  - Transactional verified-stock reservation with expiry/release/fulfilment conversion (`src/lib/services/reservations.ts`, expiry job route).
+- **AI / chatbot upgrades**
+  - Added `BULK_ENQUIRY` intent parsing and structured bulk enquiry draft generation with missing-info flags and no auto-substitution (`bulk-enquiry.ts`, `chatbot.ts`, `gemini.ts`).
+  - Availability/stock labels centralized (`availability.ts`) and reused across chat/enquiry/order flows.
+  - Pluggable live LLM provider: GLM (Zhipu/Z.AI) is attempted first, then Gemini, with a deterministic local fallback when no live key is configured (`src/lib/services/glm.ts`, `gemini.ts`).
+- **Portal & dashboard wiring**
+  - Customer portal supports enquiry notes/confirmation copy, quote review, and approve-quote -> create-order action.
+  - Supplier overview analytics now include product demand aggregation from enquiry/order line items.
+  - Health endpoint reports phase 2.
+
+## Remaining / Production Follow-ups
+
+- Apply migrations/seed against a live PostgreSQL + pgvector instance (`npx prisma migrate deploy && npx prisma db seed`) and verify HNSW index in DB.
+- Run live end-to-end verification with real `OLOSTEP_API_KEY` / `GLM_API_KEY` / `GEMINI_API_KEY` credentials.
+- Wire reservation-expiry job to deployment scheduler/cron (endpoint exists at `POST /api/jobs/reservations/expire` with bearer secret).
+- Expand supplier UI for line-level quoting/edits and add authenticated Playwright flows against seeded DB.
+- Add background crawl polling/queue worker for long-running crawl refreshes and production observability.

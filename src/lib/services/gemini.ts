@@ -1,4 +1,5 @@
 import { GoogleGenAI } from "@google/genai";
+import { glmChatCompletion, isGlmLiveConfigured } from "@/lib/services/glm";
 
 export const GEMINI_CHAT_MODEL = "gemini-2.5-flash";
 export const GEMINI_EMBEDDING_MODEL = "gemini-embedding-001";
@@ -63,7 +64,8 @@ export interface GeminiStructuredIntent {
     | "RECIPE_TO_ORDER"
     | "CATALOGUE_QA"
     | "PRODUCT_COMPARISON"
-    | "GENERAL_FAQ";
+    | "GENERAL_FAQ"
+    | "BULK_ENQUIRY";
   ingredientQuery?: string;
   intendedUse?: string;
   requestedYield?: number;
@@ -73,12 +75,18 @@ export interface GeminiStructuredIntent {
     quantity: number;
     unit: string;
   }>;
+  requestedItems?: Array<{
+    product: string;
+    quantity: number;
+    unit: string;
+  }>;
   comparisonCategoryOrKeyword?: string;
 }
 
 /**
- * Uses Gemini 2.5 Flash to extract structured purchasing intent from natural language,
- * or falls back to deterministic rule-based parsing when GEMINI_API_KEY is missing.
+ * Extracts structured purchasing intent from natural language using the
+ * configured live LLM provider (GLM first, then Gemini), and falls back to
+ * deterministic rule-based parsing when no live provider is available.
  */
 export async function analyzePurchasingIntent(params: {
   message: string;
@@ -88,24 +96,49 @@ export async function analyzePurchasingIntent(params: {
   parsed: GeminiStructuredIntent;
   isMock: boolean;
 }> {
+  const prompt = [
+    `You are an intent and entity parser for bakery supplier "${params.supplierName}".`,
+    `Never invent products, prices, stock, or recipe quantities.`,
+    `Classify the customer message into JSON with fields:`,
+    `intent: "INGREDIENT_SEARCH" | "RECIPE_TO_ORDER" | "CATALOGUE_QA" | "PRODUCT_COMPARISON" | "GENERAL_FAQ" | "BULK_ENQUIRY"`,
+    `requestedItems: array of { product, quantity, unit } for bulk purchasing lists such as "10 kg chocolate, 5 boxes of cream"`,
+    `ingredientQuery: string (if searching or asking about an ingredient/product)`,
+    `intendedUse: string (e.g. "cake coating", "lamination", "piping")`,
+    `requestedYield: number (if customer asks for N cupcakes/cakes/loaves etc.)`,
+    `originalYield: number (ONLY if explicitly stated in customer message)`,
+    `recipeIngredients: array of { name: string, quantity: number, unit: string } (ONLY if explicitly provided in message)`,
+    `comparisonCategoryOrKeyword: string (if comparing products)`,
+    `Return ONLY valid JSON.`,
+    `Message: ${params.message}`,
+  ].join("\n");
+
+  if (isGlmLiveConfigured()) {
+    try {
+      const glm = await glmChatCompletion({
+        messages: [
+          {
+            role: "system",
+            content: "You are a strict JSON-only intent parser. Return only valid JSON.",
+          },
+          { role: "user", content: prompt },
+        ],
+        temperature: 0.1,
+        responseFormatJson: true,
+      });
+      if (glm) {
+        const parsed = JSON.parse(glm.text) as GeminiStructuredIntent;
+        if (parsed && parsed.intent) {
+          return { parsed, isMock: false };
+        }
+      }
+    } catch (err) {
+      console.error("GLM intent parsing fallback triggered:", err);
+    }
+  }
+
   const client = getClient();
   if (client) {
     try {
-      const prompt = [
-        `You are an intent and entity parser for bakery supplier "${params.supplierName}".`,
-        `Never invent products, prices, stock, or recipe quantities.`,
-        `Classify the customer message into JSON with fields:`,
-        `intent: "INGREDIENT_SEARCH" | "RECIPE_TO_ORDER" | "CATALOGUE_QA" | "PRODUCT_COMPARISON" | "GENERAL_FAQ"`,
-        `ingredientQuery: string (if searching or asking about an ingredient/product)`,
-        `intendedUse: string (e.g. "cake coating", "lamination", "piping")`,
-        `requestedYield: number (if customer asks for N cupcakes/cakes/loaves etc.)`,
-        `originalYield: number (ONLY if explicitly stated in customer message)`,
-        `recipeIngredients: array of { name: string, quantity: number, unit: string } (ONLY if explicitly provided in message)`,
-        `comparisonCategoryOrKeyword: string (if comparing products)`,
-        `Return ONLY valid JSON.`,
-        `Message: ${params.message}`,
-      ].join("\n");
-
       const response = await client.models.generateContent({
         model: GEMINI_CHAT_MODEL,
         contents: prompt,
@@ -135,6 +168,8 @@ export async function analyzePurchasingIntent(params: {
 
 /**
  * Generates grounded conversational prose using ONLY verified supplier records supplied in context.
+ * Tries the configured live LLM provider (GLM first, then Gemini) and falls back to the
+ * deterministic response when none is available.
  */
 export async function generateGroundedChatResponse(params: {
   supplierName: string;
@@ -143,39 +178,65 @@ export async function generateGroundedChatResponse(params: {
   groundedFacts: string;
   fallbackText: string;
 }): Promise<{ text: string; isMock: boolean }> {
-  const client = getClient();
-  if (!client) {
-    return { text: params.fallbackText, isMock: true };
+  const systemAndContext = [
+    `You are the dedicated AI purchasing assistant for "${params.supplierName}".`,
+    `STRICT ACCURACY RULES:`,
+    `1. Use ONLY the verified supplier facts provided below. Never mention any other supplier.`,
+    `2. Never invent products, prices, stock quantities, or recipe quantities.`,
+    `3. Never claim unverified stock is available; clearly state verified vs unverified vs stale vs out of stock.`,
+    `4. Never silently substitute an alternative product; separate exact matches and alternatives.`,
+    `5. Follow supplier instructions: ${params.supplierInstructions || "Standard B2B bakery procurement rules."}`,
+    `\nVERIFIED SUPPLIER CONTEXT:\n${params.groundedFacts}`,
+    `\nCUSTOMER REQUEST:\n${params.customerMessage}`,
+  ].join("\n");
+
+  if (isGlmLiveConfigured()) {
+    try {
+      const glm = await glmChatCompletion({
+        messages: [
+          {
+            role: "system",
+            content:
+              "You are a precise B2B bakery purchasing assistant. Only use supplied verified facts.",
+          },
+          { role: "user", content: systemAndContext },
+        ],
+        temperature: 0.2,
+      });
+      if (glm) {
+        return { text: glm.text, isMock: false };
+      }
+    } catch (err) {
+      console.error("GLM generateContent fallback triggered:", err);
+    }
   }
 
-  try {
-    const systemAndContext = [
-      `You are the dedicated AI purchasing assistant for "${params.supplierName}".`,
-      `STRICT ACCURACY RULES:`,
-      `1. Use ONLY the verified supplier facts provided below. Never mention any other supplier.`,
-      `2. Never invent products, prices, stock quantities, or recipe quantities.`,
-      `3. Never claim unverified stock is available; clearly state verified vs unverified vs stale vs out of stock.`,
-      `4. Never silently substitute an alternative product; separate exact matches and alternatives.`,
-      `5. Follow supplier instructions: ${params.supplierInstructions || "Standard B2B bakery procurement rules."}`,
-      `\nVERIFIED SUPPLIER CONTEXT:\n${params.groundedFacts}`,
-      `\nCUSTOMER REQUEST:\n${params.customerMessage}`,
-    ].join("\n");
+  const client = getClient();
+  if (client) {
+    try {
+      const response = await client.models.generateContent({
+        model: GEMINI_CHAT_MODEL,
+        contents: systemAndContext,
+        config: { temperature: 0.2 },
+      });
 
-    const response = await client.models.generateContent({
-      model: GEMINI_CHAT_MODEL,
-      contents: systemAndContext,
-      config: { temperature: 0.2 },
-    });
-
-    const output = response.text?.trim();
-    if (output) {
-      return { text: output, isMock: false };
+      const output = response.text?.trim();
+      if (output) {
+        return { text: output, isMock: false };
+      }
+    } catch (err) {
+      console.error("Gemini generateContent fallback triggered:", err);
     }
-  } catch (err) {
-    console.error("Gemini generateContent fallback triggered:", err);
   }
 
   return { text: params.fallbackText, isMock: true };
+}
+
+/**
+ * True when any live conversational LLM provider (GLM or Gemini) is configured.
+ */
+export function isLlmLiveConfigured(): boolean {
+  return isGlmLiveConfigured() || isGeminiLiveConfigured();
 }
 
 /**
@@ -201,12 +262,24 @@ export function deterministicIntentParse(message: string): GeminiStructuredInten
     }
   }
 
-  if (yieldMatch || lower.includes("recipe") || recipeIngredients.length >= 2) {
+  if (yieldMatch || lower.includes("recipe") || originalYieldMatch) {
     return {
       intent: "RECIPE_TO_ORDER",
       requestedYield: yieldMatch?.[1] ? Number(yieldMatch[1]) : undefined,
       originalYield: originalYieldMatch?.[1] ? Number(originalYieldMatch[1]) : undefined,
       recipeIngredients: recipeIngredients.length > 0 ? recipeIngredients : undefined,
+    };
+  }
+
+  if (recipeIngredients.length >= 1) {
+    return {
+      intent: "BULK_ENQUIRY",
+      requestedItems: recipeIngredients.map((ing) => ({
+        product: ing.name,
+        quantity: ing.quantity,
+        unit: ing.unit,
+      })),
+      ingredientQuery: recipeIngredients.map((ing) => ing.name).join(", "),
     };
   }
 

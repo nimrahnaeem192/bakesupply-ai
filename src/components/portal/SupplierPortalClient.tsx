@@ -157,13 +157,27 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
   // Enquiry cart state
   const [draftItems, setDraftItems] = useState<EnquiryDraftItem[]>([]);
   const [deliveryReq, setDeliveryReq] = useState("");
+  const [enquiryNotes, setEnquiryNotes] = useState("");
   const [customerConfirmed, setCustomerConfirmed] = useState(false);
   const [submittingEnquiry, setSubmittingEnquiry] = useState(false);
   const [enquiryBanner, setEnquiryBanner] = useState<string | null>(null);
 
   // Customer enquiries & orders
-  const [myEnquiries, setMyEnquiries] = useState<Array<{ id: string; enquiryNumber: string; status: string; estimatedTotal: string }>>([]);
-  const [myOrders, setMyOrders] = useState<Array<{ id: string; orderNumber: string; status: string; estimatedTotal: string }>>([]);
+  const [myEnquiries, setMyEnquiries] = useState<
+    Array<{
+      id: string;
+      enquiryNumber: string;
+      status: string;
+      estimatedTotal: string;
+      quotedTotal?: string | null;
+      quotationNotes?: string | null;
+      items?: Array<{ productName: string; quantityPacks: number; availabilityStatus?: string }>;
+    }>
+  >([]);
+  const [myOrders, setMyOrders] = useState<
+    Array<{ id: string; orderNumber: string; status: string; estimatedTotal: string; confirmedTotal?: string | null }>
+  >([]);
+  const [orderConfirmId, setOrderConfirmId] = useState<string | null>(null);
 
   async function loadPortal() {
     setLoading(true);
@@ -367,6 +381,7 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
         body: JSON.stringify({
           conversationId: activeConversationId,
           deliveryRequirements: deliveryReq,
+          notes: enquiryNotes,
           customerConfirmed: true,
           items: draftItems.map((d) => ({
             variantId: d.variantId,
@@ -383,11 +398,34 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
       setDraftItems([]);
       setCustomerConfirmed(false);
       setDeliveryReq("");
+      setEnquiryNotes("");
       await loadAuthenticatedPortalData();
     } catch (e) {
       setChatError(e instanceof Error ? e.message : "Enquiry error");
     } finally {
       setSubmittingEnquiry(false);
+    }
+  }
+
+  async function approveQuotedEnquiry(enquiryId: string) {
+    setOrderConfirmId(enquiryId);
+    setEnquiryBanner(null);
+    try {
+      const res = await fetch(`/api/portal/${slug}/orders`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enquiryId, customerConfirmed: true, reserveStock: true }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Failed to create order");
+      setEnquiryBanner(
+        `Order ${data.order.orderNumber} created and sent to ${supplier?.businessName} for confirmation. Stock was reserved only where inventory is verified.`
+      );
+      await loadAuthenticatedPortalData();
+    } catch (e) {
+      setChatError(e instanceof Error ? e.message : "Order error");
+    } finally {
+      setOrderConfirmId(null);
     }
   }
 
@@ -792,6 +830,15 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
                             value={deliveryReq}
                             onChange={(e) => setDeliveryReq(e.target.value)}
                           />
+                          <Input
+                            placeholder="Additional notes"
+                            value={enquiryNotes}
+                            onChange={(e) => setEnquiryNotes(e.target.value)}
+                          />
+                          <p className="text-[11px] text-[#7A4A3A]">
+                            Line totals use published catalogue prices. This is an estimated total, not a
+                            final confirmed price.
+                          </p>
 
                           <label className="flex items-start gap-2">
                             <input
@@ -800,8 +847,8 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
                               onChange={(e) => setCustomerConfirmed(e.target.checked)}
                             />
                             <span>
-                              I confirm these products, pack quantities, and estimated prices for
-                              enquiry submission.
+                              I confirm these products, pack quantities, availability notes, delivery
+                              details, and estimated prices before submitting this enquiry.
                             </span>
                           </label>
 
@@ -1146,23 +1193,62 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
                 <CardTitle className="text-base">My Enquiries with {supplier.businessName}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-2">
+                {enquiryBanner && (
+                  <div className="rounded border border-[#B98B6A] bg-[#E9D8C6] px-3 py-2 text-xs text-[#4B2E2A]">
+                    {enquiryBanner}
+                  </div>
+                )}
                 {myEnquiries.length === 0 ? (
                   <p className="text-sm text-[#7A4A3A]">No enquiries submitted yet.</p>
                 ) : (
-                  myEnquiries.map((e) => (
-                    <div
-                      key={e.id}
-                      className="flex items-center justify-between rounded border border-[#D9C3AE] bg-[#E9D8C6]/50 px-3 py-2 text-sm"
-                    >
-                      <div>
-                        <div className="font-mono text-xs font-semibold">{e.enquiryNumber}</div>
-                        <div className="text-xs text-[#7A4A3A]">
-                          Est: {formatCurrency(e.estimatedTotal)}
+                  myEnquiries.map((e) => {
+                    const isQuoted = e.status === "QUOTED";
+                    const canApprove = isQuoted;
+                    return (
+                      <div
+                        key={e.id}
+                        className="space-y-2 rounded border border-[#D9C3AE] bg-[#E9D8C6]/50 px-3 py-2 text-sm"
+                      >
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <div className="font-mono text-xs font-semibold">{e.enquiryNumber}</div>
+                            <div className="text-xs text-[#7A4A3A]">
+                              Est: {formatCurrency(e.estimatedTotal)}
+                              {e.quotedTotal ? ` · Quoted: ${formatCurrency(e.quotedTotal)}` : ""}
+                            </div>
+                          </div>
+                          <Badge variant="outline">{e.status}</Badge>
                         </div>
+                        {e.items && e.items.length > 0 && (
+                          <ul className="space-y-1 text-[11px] text-[#7A4A3A]">
+                            {e.items.map((item, idx) => (
+                              <li key={idx}>
+                                {item.productName} × {item.quantityPacks}
+                                {item.availabilityStatus ? ` · ${item.availabilityStatus}` : ""}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {e.quotationNotes && (
+                          <p className="text-[11px] italic text-[#7A4A3A]">Supplier notes: {e.quotationNotes}</p>
+                        )}
+                        {isQuoted && (
+                          <p className="text-[11px] text-[#7A4A3A]">
+                            Supplier quotation — not a final confirmed price until the supplier confirms the order.
+                          </p>
+                        )}
+                        {canApprove && (
+                          <Button
+                            size="sm"
+                            disabled={orderConfirmId === e.id}
+                            onClick={() => approveQuotedEnquiry(e.id)}
+                          >
+                            {orderConfirmId === e.id ? "Creating order…" : "Approve quote & create order"}
+                          </Button>
+                        )}
                       </div>
-                      <Badge variant="outline">{e.status}</Badge>
-                    </div>
-                  ))
+                    );
+                  })
                 )}
               </CardContent>
             </Card>

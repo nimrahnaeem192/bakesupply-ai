@@ -280,11 +280,18 @@ export async function applyInventoryRows(params: {
       const nextAvailable = new Decimal(row.availableQty);
       const delta = nextAvailable.minus(prevAvailable);
 
+      const preserveReservations = params.source !== InventorySourceType.MANUAL;
+      const reservedQty = preserveReservations
+        ? existing
+          ? Number(existing.reservedQty)
+          : 0
+        : row.reservedQty;
+
       const inv = await tx.inventory.upsert({
         where: { supplierId_variantId: { supplierId: params.supplierId, variantId: row.variantId } },
         update: {
           availableQty: row.availableQty,
-          reservedQty: row.reservedQty,
+          reservedQty,
           incomingQty: row.incomingQty,
           reorderThreshold: row.reorderThreshold,
           unit: row.unit,
@@ -298,7 +305,7 @@ export async function applyInventoryRows(params: {
           variantId: row.variantId,
           sku: row.sku,
           availableQty: row.availableQty,
-          reservedQty: row.reservedQty,
+          reservedQty,
           incomingQty: row.incomingQty,
           reorderThreshold: row.reorderThreshold,
           unit: row.unit,
