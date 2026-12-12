@@ -44,7 +44,7 @@ Start the development server:
 
     npm run dev
 
-Open http://localhost:3000.
+Open the URL printed by the development server.
 
 ## Testing and Checks
 
