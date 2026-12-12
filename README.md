@@ -1,47 +1,66 @@
 # BakeSupply AI
 
-**Tagline:** *Your AI Purchasing Assistant for Bakery Supplies.*
+**Your AI Purchasing Assistant for Bakery Supplies**
 
-BakeSupply AI is a multi-tenant B2B bakery procurement SaaS platform where each bakery supplier operates an independent business workspace, product catalogue, multi-source inventory, customer roster, and AI purchasing chatbot.
+BakeSupply AI is an AI-powered B2B procurement platform designed to simplify how bakery owners discover products, check supplier catalogues, manage purchasing, and interact with bakery suppliers.
 
-## Environment Variables
+## Features
 
-Copy `.env.example` to `.env` and fill in your values:
+- Supplier dashboard and business management
+- Product catalogue management
+- Inventory management
+- AI-powered purchasing assistant
+- Smart ingredient discovery
+- Customer enquiries and order management
+- Gemini AI integration
+- Olostep website discovery integration
+- Multi-tenant architecture foundation
+- Authentication and security
 
-```env
-DATABASE_URL="postgresql://bakesupply:bakesupply_dev_password@localhost:5432/bakesupply_ai"
-AUTH_SECRET="replace-with-at-least-32-character-random-secret"
-OLOSTEP_API_KEY=""
-GEMINI_API_KEY=""
-```
+## Technology Stack
 
-- When `OLOSTEP_API_KEY` is empty, website crawls run through a clearly labelled **Mock Adapter** (`isMock: true`).
-- When `GEMINI_API_KEY` is empty, chat intent extraction and responses use a clearly labelled **Deterministic Local Fallback** (`isMock: true`).
+- Next.js 15
+- React 19
+- TypeScript
+- Tailwind CSS
+- Prisma ORM
+- PostgreSQL with pgvector
+- Google Gemini API
+- Olostep API
 
-## Local Setup
+## Getting Started
 
-1. Start PostgreSQL + pgvector via Docker:
-   ```bash
-   docker compose up -d
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Generate Prisma client, run migrations, and seed demo data:
-   ```bash
-   npm run prisma:generate
-   npm run prisma:migrate
-   npm run prisma:seed
-   ```
-4. Run development server:
-   ```bash
-   npm run dev
-   ```
-5. Run tests & checks:
-   ```bash
-   npm run typecheck
-   npm run lint
-   npm run test
-   npm run build
-   ```
+Install dependencies:
+
+    npm install
+
+Create your local environment file:
+
+    cp .env.example .env
+
+Configure the required database and API credentials in `.env`.
+
+Start the development server:
+
+    npm run dev
+
+Open http://localhost:3000.
+
+## Testing and Checks
+
+    npm run typecheck
+    npm run lint
+    npm run test
+    npm run build
+
+## Project Progress
+
+See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for implementation progress.
+
+## Security
+
+Never commit `.env` files, API keys, passwords, or database credentials.
+
+## License
+
+To be determined by the repository owner.
