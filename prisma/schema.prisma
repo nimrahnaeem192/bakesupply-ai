@@ -1,0 +1,713 @@
+generator client {
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
+}
+
+datasource db {
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  extensions = [vector]
+}
+
+enum UserRole {
+  PLATFORM_ADMIN
+  SUPPLIER_OWNER
+  SUPPLIER_STAFF
+  BAKERY_CUSTOMER
+}
+
+enum SupplierStatus {
+  PENDING
+  ACTIVE
+  SUSPENDED
+}
+
+enum CrawlStatus {
+  PENDING
+  MAPPING
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum ProductApprovalStatus {
+  DRAFT
+  PENDING_REVIEW
+  APPROVED
+  REJECTED
+  ARCHIVED
+}
+
+enum InventorySourceType {
+  MANUAL
+  CSV_EXCEL
+  SUPPLIER_API
+}
+
+enum StockFreshness {
+  VERIFIED
+  UNVERIFIED
+  STALE
+}
+
+enum MovementType {
+  ADJUSTMENT
+  IMPORT
+  API_SYNC
+  RESERVATION
+  RELEASE
+  FULFILMENT
+}
+
+enum StockReservationStatus {
+  ACTIVE
+  FULFILLED
+  EXPIRED
+  CANCELLED
+}
+
+enum UnitOfMeasure {
+  KG
+  G
+  LITRE
+  ML
+  PIECE
+  BOX
+  CARTON
+  PACK
+}
+
+enum EnquiryStatus {
+  DRAFT
+  SUBMITTED
+  QUOTED
+  ACCEPTED
+  REJECTED
+  CANCELLED
+}
+
+enum OrderStatus {
+  PENDING_SUPPLIER_CONFIRMATION
+  CONFIRMED
+  PREPARING
+  DISPATCHED
+  DELIVERED
+  REJECTED
+  CANCELLED
+}
+
+enum MessageRole {
+  CUSTOMER
+  ASSISTANT
+  SYSTEM
+}
+
+enum KnowledgeSourceType {
+  PRODUCT
+  WEBPAGE
+  FAQ
+  POLICY
+  MANUAL
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  phone        String?
+  role         UserRole
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions        Session[]
+  memberships     SupplierMembership[]
+  customerProfiles BakeryCustomer[]
+  reviewedProducts Product[]           @relation("ReviewedBy")
+  inventoryMoves  InventoryMovement[]
+  auditLogs       AuditLog[]
+
+  @@index([role])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+}
+
+model Supplier {
+  id                     String         @id @default(cuid())
+  slug                   String         @unique
+  businessName           String
+  ownerName              String
+  contactEmail           String
+  contactPhone           String?
+  description            String?
+  websiteUrl             String?
+  logoUrl                String?
+  addressLine1           String?
+  city                   String?
+  country                String?
+  postalCode             String?
+  status                 SupplierStatus @default(ACTIVE)
+  chatbotName            String         @default("BakeSupply Assistant")
+  chatbotGreeting        String         @default("Welcome! Ask me about our bakery ingredients, pack sizes, prices, or recipes.")
+  chatbotInstructions    String?
+  chatbotFaqs            Json           @default("[]")
+  purchasingRules        Json           @default("{}")
+  deliveryRules          Json           @default("{}")
+  brandAccentColor       String         @default("#7A4A3A")
+  inventoryApiUrl        String?
+  inventoryApiAuthHeader String?
+  inventoryApiSyncStatus String?
+  inventoryApiLastSyncAt DateTime?
+  createdAt              DateTime       @default(now())
+  updatedAt              DateTime       @updatedAt
+
+  memberships        SupplierMembership[]
+  customers          BakeryCustomer[]
+  websites           Website[]
+  crawlJobs          CrawlJob[]
+  webPages           WebPage[]
+  categories         ProductCategory[]
+  brands             ProductBrand[]
+  products           Product[]
+  variants           ProductVariant[]
+  packSizes          ProductPackSize[]
+  supplierPrices     SupplierPrice[]
+  inventories        Inventory[]
+  inventoryMovements InventoryMovement[]
+  stockReservations  StockReservation[]
+  knowledgeChunks    KnowledgeChunk[]
+  conversations      Conversation[]
+  messages           Message[]
+  enquiries          Enquiry[]
+  orders             Order[]
+  orderItems         OrderItem[]
+  analyticsEvents    AnalyticsEvent[]
+  auditLogs          AuditLog[]
+}
+
+model SupplierMembership {
+  id          String   @id @default(cuid())
+  supplierId  String
+  userId      String
+  role        UserRole
+  permissions Json     @default("{}")
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  user     User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([supplierId, userId])
+  @@index([userId])
+  @@index([supplierId])
+}
+
+model BakeryCustomer {
+  id              String   @id @default(cuid())
+  supplierId      String
+  userId          String?
+  bakeryName      String
+  contactName     String
+  email           String
+  phone           String?
+  deliveryAddress String?
+  notes           String?
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  supplier      Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  user          User?          @relation(fields: [userId], references: [id], onDelete: SetNull)
+  conversations     Conversation[]
+  enquiries         Enquiry[]
+  orders            Order[]
+  stockReservations StockReservation[]
+  analyticsEvents   AnalyticsEvent[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, email])
+  @@unique([supplierId, userId])
+  @@index([supplierId])
+}
+
+model Website {
+  id            String    @id @default(cuid())
+  supplierId    String
+  url           String
+  domain        String
+  isVerified    Boolean   @default(false)
+  lastMappedAt  DateTime?
+  lastCrawledAt DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  supplier  Supplier   @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  crawlJobs CrawlJob[]
+  webPages  WebPage[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, url])
+  @@index([supplierId])
+}
+
+model CrawlJob {
+  id                String      @id @default(cuid())
+  supplierId        String
+  websiteId         String
+  olostepJobId      String?
+  mode              String      @default("crawl")
+  status            CrawlStatus @default(PENDING)
+  isMock            Boolean     @default(false)
+  pagesDiscovered   Int         @default(0)
+  pagesCrawled      Int         @default(0)
+  productsExtracted Int         @default(0)
+  duplicatesSkipped Int         @default(0)
+  invalidCount      Int         @default(0)
+  retryCount        Int         @default(0)
+  cursor            String?
+  errorMessage      String?
+  startedAt         DateTime?
+  completedAt       DateTime?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+
+  supplier Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  website  Website   @relation(fields: [websiteId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  webPages WebPage[]
+
+  @@unique([id, supplierId])
+  @@index([supplierId, status])
+  @@index([websiteId])
+}
+
+model WebPage {
+  id              String      @id @default(cuid())
+  supplierId      String
+  websiteId       String
+  crawlJobId      String?
+  url             String
+  title           String?
+  markdownContent String?
+  rawMetadata     Json        @default("{}")
+  httpStatus      Int?
+  extractedAt     DateTime?
+  crawlStatus     CrawlStatus @default(COMPLETED)
+  contentHash     String?
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  supplier        Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  website         Website          @relation(fields: [websiteId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  crawlJob        CrawlJob?        @relation(fields: [crawlJobId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  knowledgeChunks KnowledgeChunk[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, url])
+  @@index([supplierId, crawlJobId])
+}
+
+model ProductCategory {
+  id          String   @id @default(cuid())
+  supplierId  String
+  name        String
+  slug        String
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  supplier Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, slug])
+  @@index([supplierId])
+}
+
+model ProductBrand {
+  id         String   @id @default(cuid())
+  supplierId String
+  name       String
+  slug       String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  supplier Supplier  @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  products Product[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, slug])
+  @@index([supplierId])
+}
+
+model Product {
+  id             String                @id @default(cuid())
+  supplierId     String
+  categoryId     String?
+  brandId        String?
+  name           String
+  slug           String
+  description    String?
+  intendedUses   String[]              @default([])
+  specifications Json                  @default("{}")
+  imageUrl       String?
+  sourceUrl      String?
+  pageTitle      String?
+  extractedAt    DateTime?
+  crawlStatus    String?
+  approvalStatus ProductApprovalStatus @default(PENDING_REVIEW)
+  isEnabled      Boolean               @default(false)
+  reviewedById   String?
+  reviewedAt     DateTime?
+  reviewNotes    String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  supplier        Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  category        ProductCategory? @relation(fields: [categoryId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  brand           ProductBrand?    @relation(fields: [brandId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  reviewedBy      User?            @relation("ReviewedBy", fields: [reviewedById], references: [id], onDelete: SetNull)
+  variants        ProductVariant[]
+  knowledgeChunks KnowledgeChunk[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, slug])
+  @@index([supplierId, approvalStatus, isEnabled])
+}
+
+model ProductVariant {
+  id         String   @id @default(cuid())
+  supplierId String
+  productId  String
+  sku        String
+  name       String
+  attributes Json     @default("{}")
+  isActive   Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  supplier           Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product            Product             @relation(fields: [productId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  packSizes          ProductPackSize[]
+  supplierPrices     SupplierPrice[]
+  inventory          Inventory?
+  inventoryMovements InventoryMovement[]
+  stockReservations  StockReservation[]
+  orderItems         OrderItem[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, id])
+  @@unique([supplierId, sku])
+  @@index([supplierId, productId])
+}
+
+model ProductPackSize {
+  id                   String        @id @default(cuid())
+  supplierId           String
+  variantId            String
+  label                String
+  packUnit             UnitOfMeasure
+  packQuantity         Decimal       @db.Decimal(12, 4)
+  baseUnit             UnitOfMeasure?
+  baseQuantityPerPack  Decimal?      @db.Decimal(12, 4)
+  isConversionVerified Boolean       @default(false)
+  allowPartialPack     Boolean       @default(false)
+  isDefault            Boolean       @default(false)
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  supplier       Supplier        @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  variant        ProductVariant  @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  supplierPrices SupplierPrice[]
+  orderItems     OrderItem[]
+
+  @@unique([id, supplierId])
+  @@index([supplierId, variantId])
+}
+
+model SupplierPrice {
+  id             String    @id @default(cuid())
+  supplierId     String
+  variantId      String
+  packSizeId     String?
+  currency       String    @default("USD")
+  publishedPrice Decimal   @db.Decimal(12, 2)
+  priceType      String    @default("PUBLISHED_CATALOGUE")
+  effectiveFrom  DateTime  @default(now())
+  effectiveTo    DateTime?
+  isActive       Boolean   @default(true)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  supplier Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  variant  ProductVariant   @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  packSize ProductPackSize? @relation(fields: [packSizeId, supplierId], references: [id, supplierId], onDelete: NoAction)
+
+  @@index([supplierId, variantId, isActive])
+}
+
+model Inventory {
+  id               String              @id @default(cuid())
+  supplierId       String
+  variantId        String
+  sku              String
+  availableQty     Decimal             @db.Decimal(12, 4)
+  reservedQty      Decimal             @default(0) @db.Decimal(12, 4)
+  incomingQty      Decimal             @default(0) @db.Decimal(12, 4)
+  reorderThreshold Decimal             @default(0) @db.Decimal(12, 4)
+  unit             UnitOfMeasure
+  source           InventorySourceType @default(MANUAL)
+  freshness        StockFreshness      @default(VERIFIED)
+  lastUpdatedAt    DateTime            @default(now())
+  lastSyncedAt     DateTime?
+  notes            String?
+  createdAt        DateTime            @default(now())
+  updatedAt        DateTime            @updatedAt
+
+  supplier  Supplier            @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  variant   ProductVariant      @relation(fields: [supplierId, variantId], references: [supplierId, id], onDelete: Cascade)
+  movements          InventoryMovement[]
+  stockReservations  StockReservation[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, variantId])
+  @@unique([supplierId, sku])
+  @@index([supplierId, freshness])
+}
+
+model InventoryMovement {
+  id                String              @id @default(cuid())
+  supplierId        String
+  inventoryId       String
+  variantId         String
+  type              MovementType
+  source            InventorySourceType
+  quantityDelta     Decimal             @db.Decimal(12, 4)
+  previousAvailable Decimal             @db.Decimal(12, 4)
+  newAvailable      Decimal             @db.Decimal(12, 4)
+  referenceType     String?
+  referenceId       String?
+  actorUserId       String?
+  reason            String?
+  createdAt         DateTime            @default(now())
+
+  supplier  Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  inventory Inventory      @relation(fields: [inventoryId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  actor     User?          @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([supplierId, inventoryId, createdAt])
+}
+
+model StockReservation {
+  id             String                 @id @default(cuid())
+  supplierId     String
+  customerId     String
+  inventoryId    String
+  variantId      String
+  enquiryId      String?
+  orderId        String?
+  quantity       Decimal                @db.Decimal(12, 4)
+  status         StockReservationStatus @default(ACTIVE)
+  expiresAt      DateTime
+  releasedAt     DateTime?
+  releaseReason  String?
+  createdAt      DateTime               @default(now())
+  updatedAt      DateTime               @updatedAt
+
+  supplier  Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  inventory Inventory      @relation(fields: [inventoryId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  variant   ProductVariant @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  customer  BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+
+  @@unique([id, supplierId])
+  @@index([supplierId, status, expiresAt])
+  @@index([supplierId, customerId])
+  @@index([supplierId, orderId])
+  @@index([supplierId, enquiryId])
+}
+
+model KnowledgeChunk {
+  id             String                    @id @default(cuid())
+  supplierId     String
+  productId      String?
+  webPageId      String?
+  sourceType     KnowledgeSourceType
+  title          String
+  content        String
+  metadata       Json                      @default("{}")
+  embedding      Unsupported("vector(768)")?
+  embeddingModel String?
+  createdAt      DateTime                  @default(now())
+  updatedAt      DateTime                  @updatedAt
+
+  supplier Supplier @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  product  Product? @relation(fields: [productId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  webPage  WebPage? @relation(fields: [webPageId, supplierId], references: [id, supplierId], onDelete: Cascade)
+
+  @@index([supplierId, sourceType])
+  @@index([supplierId, productId])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  supplierId    String
+  customerId    String
+  title         String   @default("Purchasing Assistant")
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  supplier  Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer  BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  messages  Message[]
+  enquiries Enquiry[]
+
+  @@unique([id, supplierId])
+  @@index([supplierId, customerId, lastMessageAt])
+}
+
+model Message {
+  id                String      @id @default(cuid())
+  supplierId        String
+  conversationId    String
+  role              MessageRole
+  content           String
+  structuredPayload Json?
+  createdAt         DateTime    @default(now())
+
+  supplier     Supplier     @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId, supplierId], references: [id, supplierId], onDelete: Cascade)
+
+  @@index([supplierId, conversationId, createdAt])
+}
+
+model Enquiry {
+  id                   String        @id @default(cuid())
+  supplierId           String
+  customerId           String
+  conversationId       String?
+  enquiryNumber        String
+  status               EnquiryStatus @default(SUBMITTED)
+  items                Json          @default("[]")
+  estimatedTotal       Decimal       @default(0) @db.Decimal(12, 2)
+  currency             String        @default("USD")
+  deliveryRequirements String?
+  notes                String?
+  customerConfirmedAt  DateTime?
+  createdAt            DateTime      @default(now())
+  updatedAt            DateTime      @updatedAt
+
+  supplier     Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer     BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  conversation Conversation?  @relation(fields: [conversationId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  orders       Order[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, enquiryNumber])
+  @@index([supplierId, status])
+  @@index([supplierId, customerId])
+}
+
+model Order {
+  id                  String      @id @default(cuid())
+  supplierId          String
+  customerId          String
+  enquiryId           String?
+  orderNumber         String
+  status              OrderStatus @default(PENDING_SUPPLIER_CONFIRMATION)
+  currency            String      @default("USD")
+  estimatedTotal      Decimal     @default(0) @db.Decimal(12, 2)
+  confirmedTotal      Decimal?    @db.Decimal(12, 2)
+  deliveryDetails     Json        @default("{}")
+  notes               String?
+  customerApprovedAt  DateTime?
+  supplierConfirmedAt DateTime?
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+
+  supplier Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer BakeryCustomer @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  enquiry  Enquiry?       @relation(fields: [enquiryId, supplierId], references: [id, supplierId], onDelete: NoAction)
+  items    OrderItem[]
+
+  @@unique([id, supplierId])
+  @@unique([supplierId, orderNumber])
+  @@index([supplierId, status])
+  @@index([supplierId, customerId])
+}
+
+model OrderItem {
+  id                 String   @id @default(cuid())
+  supplierId         String
+  orderId            String
+  variantId          String
+  packSizeId         String?
+  productName        String
+  sku                String
+  packLabel          String
+  quantityPacks      Int
+  unitPrice          Decimal  @db.Decimal(12, 2)
+  lineTotal          Decimal  @db.Decimal(12, 2)
+  priceStatus        String   @default("PUBLISHED_CATALOGUE")
+  availabilityStatus String   @default("UNVERIFIED")
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  supplier Supplier         @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  order    Order            @relation(fields: [orderId, supplierId], references: [id, supplierId], onDelete: Cascade)
+  variant  ProductVariant   @relation(fields: [variantId, supplierId], references: [id, supplierId], onDelete: Restrict)
+  packSize ProductPackSize? @relation(fields: [packSizeId, supplierId], references: [id, supplierId], onDelete: NoAction)
+
+  @@index([supplierId, orderId])
+}
+
+model AnalyticsEvent {
+  id         String   @id @default(cuid())
+  supplierId String
+  customerId String?
+  eventType  String
+  entityType String?
+  entityId   String?
+  payload    Json     @default("{}")
+  createdAt  DateTime @default(now())
+
+  supplier Supplier       @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  customer BakeryCustomer? @relation(fields: [customerId, supplierId], references: [id, supplierId], onDelete: SetNull)
+
+  @@index([supplierId, eventType, createdAt])
+}
+
+model AuditLog {
+  id           String   @id @default(cuid())
+  supplierId   String?
+  actorUserId  String?
+  actorRole    UserRole?
+  action       String
+  resourceType String
+  resourceId   String?
+  details      Json     @default("{}")
+  ipAddress    String?
+  createdAt    DateTime @default(now())
+
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: Cascade)
+  actor    User?     @relation(fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([supplierId, createdAt])
+  @@index([actorUserId, createdAt])
+}

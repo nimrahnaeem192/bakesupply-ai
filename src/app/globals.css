@@ -1,0 +1,37 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  --bg-cream: #F7F2EC;
+  --card-beige: #E9D8C6;
+  --accent-tan: #B98B6A;
+  --roasted-brown: #7A4A3A;
+  --deep-espresso: #4B2E2A;
+}
+
+body {
+  background-color: #F7F2EC;
+  color: #4B2E2A;
+  font-feature-settings: "rlig" 1, "calt" 1;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Custom subtle scrollbars matching the bakery espresso palette */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: #F7F2EC;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #B98B6A;
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #7A4A3A;
+}
