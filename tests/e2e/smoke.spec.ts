@@ -1,14 +1,14 @@
 import { expect, test } from "@playwright/test";
 
-test.describe("BakeSupply AI Phase 1 UI & Auth Guards", () => {
-  test("landing page renders brand identity, palette, and isolated supplier links", async ({ page }) => {
+test.describe("BakeSupply AI UI & Auth Guards", () => {
+  test("landing page renders brand identity, palette, and supplier calls to action", async ({ page }) => {
     await page.goto("/");
     await expect(page.getByText("BakeSupply AI").first()).toBeVisible();
     await expect(
       page.getByText("Your AI Purchasing Assistant for Bakery Supplies", { exact: true })
     ).toBeVisible();
-    await expect(page.getByRole("link", { name: "Register Supplier" })).toBeVisible();
-    await expect(page.getByText("No shared multi-supplier marketplace")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Register Supplier" }).first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "See a live portal" }).first()).toBeVisible();
 
     const bodyBg = await page.evaluate(() => getComputedStyle(document.body).backgroundColor);
     expect(bodyBg).toBe("rgb(247, 242, 236)"); // #F7F2EC Warm Cream

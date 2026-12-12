@@ -98,16 +98,12 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-5 space-y-2 border-t border-[#D9C3AE] pt-4 text-center text-xs text-[#7A4A3A]">
+          <div className="mt-5 border-t border-[#D9C3AE] pt-4 text-center text-xs text-[#7A4A3A]">
             <p>
               New bakery supplier?{" "}
               <Link href="/onboarding" className="font-semibold text-[#4B2E2A] underline">
                 Register your workspace
               </Link>
-            </p>
-            <p>
-              Seeded dev accounts (when DB seeded): <code className="font-mono">owner@artisancocoa.demo</code> /{" "}
-              <code className="font-mono">SupplierA123!</code>
             </p>
           </div>
         </CardContent>

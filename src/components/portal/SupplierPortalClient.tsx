@@ -120,7 +120,13 @@ function stockBadgeText(status: AvailabilityLabel): string {
   }
 }
 
-export function SupplierPortalClient({ slug }: { slug: string }) {
+export function SupplierPortalClient({
+  slug,
+  initialAuthMode = "login",
+}: {
+  slug: string;
+  initialAuthMode?: "login" | "register";
+}) {
   const [supplier, setSupplier] = useState<PortalSupplier | null>(null);
   const [products, setProducts] = useState<PortalProduct[]>([]);
   const [userSession, setUserSession] = useState<{
@@ -133,7 +139,7 @@ export function SupplierPortalClient({ slug }: { slug: string }) {
   const [error, setError] = useState<string | null>(null);
 
   // Auth panel inside supplier portal
-  const [authMode, setAuthMode] = useState<"login" | "register">("login");
+  const [authMode, setAuthMode] = useState<"login" | "register">(initialAuthMode);
   const [authForm, setAuthForm] = useState({
     email: "",
     password: "",

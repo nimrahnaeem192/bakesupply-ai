@@ -4,7 +4,7 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "BakeSupply AI — Your AI Purchasing Assistant for Bakery Supplies",
   description:
-    "Multi-tenant B2B bakery procurement SaaS platform with isolated supplier workspaces, inventory intelligence, Olostep extraction, and AI purchasing chatbots.",
+    "BakeSupply AI gives bakery suppliers a branded portal where customers can browse their catalogue, check real availability, and order with help from an AI purchasing assistant.",
 };
 
 export default function RootLayout({
