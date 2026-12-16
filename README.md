@@ -8,7 +8,6 @@ Instead of manually searching through multiple supplier websites, bakery owners 
 
 Built by **Team NexGen Minds** for the **Dev Weekend × Olostep Hackathon**.
 
----
 
 ## The Problem
 
