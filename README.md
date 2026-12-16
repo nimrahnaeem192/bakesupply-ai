@@ -1,157 +1,184 @@
 # BakeSupply AI
 
-**Your AI Purchasing Assistant for Bakery Supplies**
+### Your AI-Powered Purchasing Assistant for Bakery Supplies
 
-BakeSupply AI is an AI-powered B2B procurement platform that simplifies how bakeries discover products, check supplier catalogues, manage purchasing, and interact with suppliers. Each supplier gets an isolated, branded portal with a grounded AI purchasing assistant that only answers from verified catalogue data.
+BakeSupply AI is an AI-powered B2B procurement platform designed to simplify how bakeries discover ingredients, explore supplier catalogues, and manage purchasing enquiries.
 
-## Highlights
+Instead of manually searching through multiple supplier websites, bakery owners can simply describe what they want to bake. The AI purchasing assistant helps find matching ingredients, discover suppliers, and prepare purchasing enquiries using natural language.
 
-- **Multi-tenant supplier platform** with strict per-tenant data isolation and role-based access.
-- **Grounded AI purchasing assistant** that answers only from verified supplier facts (no invented products, prices, or stock).
-- **Supplier dashboard** for catalogue, inventory, enquiries, orders, customers, crawl jobs, analytics, and chatbot settings.
-- **Public supplier portal** (`/s/[slug]`) with a branded chatbot, product discovery, and enquiry/order flow.
-- **Website discovery and crawling** via Olostep (with a mock adapter fallback).
-- **Recipe-to-order and bulk enquiry parsing** from natural language.
-- **Live and offline AI** — Gemini first, optional GLM provider, and a deterministic rule-based fallback.
-- **Inventory, reservations, and stock freshness** tracking with pgvector-powered retrieval.
+Built by **Team NexGen Minds** for the **Dev Weekend × Olostep Hackathon**.
+
+---
+
+## The Problem
+
+Bakery owners often spend unnecessary time:
+
+- Searching multiple supplier websites for ingredients.
+- Comparing products across different catalogues.
+- Finding suppliers that match their requirements.
+- Preparing bulk purchasing enquiries manually.
+- Keeping track of product availability and inventory.
+
+These disconnected processes make procurement slower and more complicated.
+
+## Our Solution
+
+BakeSupply AI brings supplier discovery, product search, and purchasing assistance into one platform.
+
+Users can describe their recipe or purchasing requirements in natural language, and the AI assistant helps them find relevant ingredients and prepare supplier enquiries.
+
+## Key Features
+
+- **AI Purchasing Assistant:** Understands natural-language recipe and purchasing requirements.
+- **Supplier Discovery:** Discovers supplier websites and collects relevant information.
+- **Product Discovery:** Finds matching ingredients using supplier catalogue data.
+- **Recipe-to-Order:** Converts recipe requirements into ingredient and purchasing requirements.
+- **Bulk Enquiries:** Helps prepare enquiries for bulk ingredient purchases.
+- **Grounded AI Responses:** Uses verified catalogue information rather than inventing products, prices, or stock.
+- **Supplier Dashboard:** Manage products, inventory, enquiries, orders, customers, and analytics.
+- **Multi-Tenant Platform:** Separate supplier portals with isolated business data.
+- **Inventory Tracking:** Supports stock freshness and reservation tracking.
+
+## How We Use Olostep
+
+Olostep is integrated into BakeSupply AI for website discovery and crawling.
+
+It helps our agent:
+
+1. Discover supplier websites.
+2. Crawl websites to collect supplier and catalogue information.
+3. Access product information needed for ingredient discovery.
+4. Support product matching and supplier purchasing workflows.
+
+The collected information is used by the AI purchasing assistant to provide more grounded responses.
+
+**Olostep integration:** A mock adapter is also available for development and testing when an Olostep API key is not configured.
+
+## How It Works
+
+1. A bakery owner describes a recipe or ingredient requirement.
+2. The agent processes the request and identifies relevant ingredients.
+3. Supplier discovery and catalogue information help identify matching products.
+4. The assistant presents relevant product information.
+5. The user can prepare a supplier enquiry or purchasing request.
 
 ## Technology Stack
 
-- **Next.js 15** (App Router) and **React 19**
-- **TypeScript**
-- **Tailwind CSS** with Radix UI primitives
-- **Prisma ORM 6** with **PostgreSQL + pgvector**
-- **Google Gemini** (`@google/genai`) for chat and 768-dimension embeddings
-- **GLM / Zhipu (Z.AI)** as an optional alternative LLM provider
-- **Olostep** for website discovery and crawling
-- **Vitest** for unit tests and **Playwright** for end-to-end tests
+| Technology | Purpose |
+|---|---|
+| Next.js 15 | Application framework |
+| React 19 | User interface |
+| TypeScript | Application development |
+| Tailwind CSS | Styling |
+| PostgreSQL | Database |
+| Prisma ORM | Database management |
+| pgvector | Vector-based retrieval |
+| Google Gemini | AI chat and embeddings |
+| GLM / Z.AI | Optional AI provider |
+| Olostep | Website discovery and crawling |
+| Vitest | Unit testing |
+| Playwright | End-to-end testing |
 
-## Project Structure
+## AI Architecture
 
-```
-prisma/
-  schema.prisma          # Data model (24+ models, pgvector embeddings)
-  migrations/            # SQL migrations, including pgvector setup
-  seed.ts                # Demo tenants, users, catalogue, and orders
-src/
-  app/
-    s/[slug]/            # Public supplier portal + chatbot
-    dashboard/           # Supplier dashboard (catalogue, inventory, orders, ...)
-    login/ onboarding/   # Auth and onboarding
-    api/                 # Route handlers (auth, supplier, portal, jobs, upload, health)
-  lib/
-    services/            # AI (gemini, glm, chatbot, retrieval), crawling, inventory
-    security/            # Sessions, tenant guards, password hashing
-    validation/          # Zod schemas
-```
+BakeSupply AI supports multiple AI providers:
 
-## Prerequisites
+- GLM / Z.AI
+- Google Gemini
+- Deterministic rule-based fallback
 
-- **Node.js 20+**
-- **PostgreSQL 14+** with the **pgvector** extension available
+The application automatically falls back to another available provider if a configured provider fails.
 
 ## Getting Started
 
-1. Install dependencies:
+### Prerequisites
 
-   ```
-   npm install
-   ```
+- Node.js 20+
+- PostgreSQL 14+
+- PostgreSQL pgvector extension
 
-2. Create your local environment file and fill in the values:
+### 1. Clone the Repository
 
-   ```
-   cp .env.example .env
-   ```
+```bash
+git clone https://github.com/nimrahnaeem192/bakesupply-ai.git
+cd bakesupply-ai
+```
 
-   On Windows PowerShell:
+### 2. Install Dependencies
 
-   ```
-   Copy-Item .env.example .env
-   ```
+```bash
+npm install
+```
 
-3. Prepare the database (requires `DATABASE_URL`) and generate the Prisma client:
+### 3. Configure Environment Variables
 
-   ```
-   npm run prisma:generate
-   npm run prisma:migrate
-   npm run prisma:seed
-   ```
+Create your `.env` file:
 
-   For an existing database in a deployed environment, apply migrations with `npx prisma migrate deploy`.
+**Windows PowerShell:**
 
-4. Start the development server:
+```powershell
+Copy-Item .env.example .env
+```
 
-   ```
-   npm run dev
-   ```
+Configure the required environment variables:
 
-   Open the URL printed by the development server.
+```env
+DATABASE_URL="your_postgresql_connection_string"
+AUTH_SECRET="your_random_secret"
 
-Health check: `GET /api/health` reports database connectivity and the status of each integration (Olostep, GLM, Gemini).
+OLOSTEP_API_KEY="your_olostep_api_key"
+GEMINI_API_KEY="your_gemini_api_key"
+```
 
-## Environment Variables
+Other optional variables are documented in `.env.example`.
 
-| Variable | Required | Description |
-| --- | --- | --- |
-| `DATABASE_URL` | Yes | PostgreSQL connection string (pgvector enabled). |
-| `AUTH_SECRET` | Yes | Secret used to sign session tokens. Use a long random value. |
-| `RESERVATION_TTL_MINUTES` | No | Stock reservation expiry in minutes (default `30`). |
-| `OLOSTEP_API_KEY` | No | Enables live website discovery/crawling; mock adapter is used when empty. |
-| `GEMINI_API_KEY` | No | Enables live Gemini chat and embeddings; deterministic fallback is used when empty. |
-| `GEMINI_CHAT_MODEL` | No | Gemini chat model (default `gemini-3.5-flash-lite`). |
-| `GLM_ACCESS_ID` | No | GLM access id; optional alternative LLM provider. |
-| `GLM_API_KEY` | No | GLM secret or `{accessId}.{secret}`; used before Gemini when valid. |
-| `GLM_BASE_URL` | No | GLM API base URL. |
-| `GLM_CHAT_MODEL` | No | GLM chat model (default `glm-4-flash`). |
+### 4. Prepare the Database
 
-AI behaviour: the assistant tries **GLM → Gemini → deterministic fallback**. If a configured provider fails (for example an invalid key), it automatically falls back to the next provider. Embeddings use `gemini-embedding-001` at 768 dimensions.
+```bash
+npm run prisma:generate
+npm run prisma:migrate
+npm run prisma:seed
+```
 
-## Demo Accounts (from the seed file)
+### 5. Start the Development Server
 
-| Role | Email | Password |
-| --- | --- | --- |
-| Platform Admin | `admin@bakesupply.ai` | `AdminBake123!` |
-| Supplier Owner (Artisan Cocoa) | `owner@artisancocoa.demo` | `SupplierA123!` |
-| Supplier Staff (Artisan Cocoa) | `staff@artisancocoa.demo` | `StaffA123!` |
-| Bakery Customer (Sweet Crumb) | `buyer@sweetcrumb.demo` | `CustomerA123!` |
-| Supplier Owner (Golden Grain) | `owner@goldengrain.demo` | `SupplierB123!` |
+```bash
+npm run dev
+```
 
-Public portal example: `/s/artisan-cocoa`
+Open the local URL displayed in your terminal.
 
 ## Available Scripts
 
-| Script | Description |
-| --- | --- |
-| `npm run dev` | Start the development server. |
-| `npm run build` | Build for production. |
-| `npm run start` | Run the production build. |
-| `npm run lint` | Run ESLint. |
-| `npm run typecheck` | Type-check with TypeScript. |
-| `npm run test` | Run unit tests (Vitest). |
-| `npm run test:e2e` | Run end-to-end tests (Playwright). |
-| `npm run prisma:generate` | Generate the Prisma client. |
-| `npm run prisma:validate` | Validate the Prisma schema. |
-| `npm run prisma:migrate` | Create/apply migrations in development. |
-| `npm run prisma:seed` | Seed demo data. |
+| Command | Description |
+|---|---|
+| `npm run dev` | Start development server |
+| `npm run build` | Build for production |
+| `npm run start` | Start production server |
+| `npm run lint` | Run ESLint |
+| `npm run typecheck` | TypeScript checks |
+| `npm run test` | Run unit tests |
+| `npm run test:e2e` | Run end-to-end tests |
+| `npm run prisma:generate` | Generate Prisma client |
+| `npm run prisma:validate` | Validate Prisma schema |
+| `npm run prisma:migrate` | Run database migrations |
+| `npm run prisma:seed` | Add demo data |
 
-## Testing and Checks
+## Project Team
 
-```
-npm run typecheck
-npm run lint
-npm run test
-npm run build
-```
+**Team Name:** NexGen Minds
 
-## Project Progress
+**Team Members:**
+- Nimra
+- Bilal
 
-See [PROJECT_PROGRESS.md](./PROJECT_PROGRESS.md) for implementation progress and roadmap.
+**Event:** Dev Weekend × Olostep Hackathon
 
-## Security
+## Repository
 
-Never commit `.env` files, API keys, passwords, or database credentials. `.env` is gitignored; keep only empty placeholders in `.env.example`. Tenant access is enforced server-side for every supplier and portal route.
+GitHub: https://github.com/nimrahnaeem192/bakesupply-ai
 
-## License
 
-To be determined by the repository owner.
+Built to make bakery procurement simpler through AI agents, supplier discovery, and automation.
+
